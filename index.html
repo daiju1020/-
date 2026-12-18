@@ -93,6 +93,8 @@ button:disabled{opacity:.45}
 .hand{font-weight:800}
 .hand.god{color:#ffd54a}.hand.good{color:#7fe0ff}.hand.bad{color:#ff5a5a}.hand.zoro{color:#ff9a4b}
 .amt{color:var(--gold);font-weight:900}
+.tries{display:inline-flex;gap:3px;margin-right:6px;vertical-align:middle}.tries .dot{width:7px;height:7px;border-radius:50%;border:1px solid #8a6f6a}.tries .dot.used{background:var(--red);border-color:var(--red)}
+.player.done{opacity:.85}
 
 .result{font-size:18px;font-weight:900;color:var(--gold)}
 .rrow{display:flex;justify-content:space-between;align-items:center;padding:9px 0;border-bottom:1px solid #2e2220}
@@ -149,7 +151,7 @@ footer{color:#7d726c;text-align:center;font-size:11px;padding:12px}
  </div>
  <div class="banner" id="banner"><span class="txt mincho" id="bannerTxt"></span><span class="note" id="bannerNote"></span></div>
  <button class="rollbtn mincho" id="rollOne">振 る</button>
- <div class="hint">長押しでサイを握り、離して投げる</div>
+ <div class="hint">1人3回まで・役が出たら確定　長押しで握って投げる</div>
  <div class="subactions">
   <button class="gold" id="rollAll">全員まとめて振る</button>
   <button id="reset">リセット</button>
@@ -198,7 +200,7 @@ function hand(d){
 }
 function settle(){
  const total=Math.max(0,Math.floor(Number($('total').value)||0)), n=players.length;
- if(players.some(p=>!p.dice)){ $('results').classList.add('hidden');return false; }
+ if(players.some(p=>!isDone(p))){ $('results').classList.add('hidden');return false; }
  const base=total/n, fixed=players.map(p=>p.hand==='ピンゾロ'?0:p.hand==='ヒフミ'?base/2:p.hand==='シゴロ'?base*2:0);
  const weights=players.map(p=>/^([2-6])ゾロ$/.test(p.hand)?Number(p.hand[0]):(['通常役','目なし'].includes(p.hand)?1:0));
  const fixedTotal=fixed.reduce((a,b)=>a+b,0), remaining=total-fixedTotal;
@@ -319,8 +321,9 @@ const FX={
  'ヒフミ':{c:'t-good',note:'支払い 半額',fx:'good'},
  'シゴロ':{c:'t-bad',note:'支払い 2倍…',fx:'bad'}
 };
-function showBanner(h,fast){
- const f=FX[h]||(/ゾロ$/.test(h)?{c:'t-zoro',note:`重み ×${h[0]}`,fx:'zoro'}:{c:'t-none',note:h==='通常役'?'ふつう':'ふつう',fx:'none'});
+function showBanner(h,fast,p){
+ let f=FX[h]||(/ゾロ$/.test(h)?{c:'t-zoro',note:`重み ×${h[0]}`,fx:'zoro'}:{c:'t-none',note:'ふつう',fx:'none'});
+ if(h==='目なし'&&p)f={...f,note:p.tries<MAX_TRIES?`もう一度！ あと${MAX_TRIES-p.tries}回`:'3回とも目なし'};
  const b=$('banner');b.className='banner '+f.c;$('bannerTxt').textContent=h+(f.fx==='none'?'':'!!');$('bannerNote').textContent=f.note;
  void b.offsetWidth;b.classList.add('show');
  if(f.fx==='god'){flash('#ffe27a');confetti(70);tone([523,659,784,1047,1319],'triangle',.7,.2);vib([60,40,60,40,200]);shake();}
@@ -337,46 +340,60 @@ function confetti(n){const cols=['#ffd54a','#ff4b4b','#ffffff','#7fe0ff','#f3c96
   c.style.animationDuration=(1.6+Math.random()*1.6)+'s';c.style.animationDelay=Math.random()*.3+'s';document.body.appendChild(c);setTimeout(()=>c.remove(),3800);}}
 
 /* ---------- 画面 ---------- */
-function init(n){players=Array.from({length:n},(_,i)=>({name:`${i+1}人目`,dice:null,hand:'未抽選',amount:0}));current=0;$('results').classList.add('hidden');$('message').textContent='';render();}
+const MAX_TRIES=3;
+const isDone=p=>!!p.dice&&(p.hand!=='目なし'||p.tries>=MAX_TRIES);
+function init(n){players=Array.from({length:n},(_,i)=>({name:`${i+1}人目`,dice:null,hand:'未抽選',amount:0,tries:0}));current=0;$('results').classList.add('hidden');$('message').textContent='';render();}
+function triesHTML(p){let h='';for(let k=0;k<MAX_TRIES;k++)h+=`<i class="dot${k<p.tries?' used':''}"></i>`;return `<span class="tries">${h}</span>`;}
+function handLabel(p){
+ if(!p.dice)return '未抽選';
+ if(p.hand==='目なし')return p.tries>=MAX_TRIES?'目なし（確定）':`目なし・あと${MAX_TRIES-p.tries}回`;
+ return p.hand;
+}
 function render(){
  const showAmt=!$('results').classList.contains('hidden');
- $('players').innerHTML=players.map((p,i)=>`<div class="player${i===current?' current':''}" data-sel="${i}">
+ $('players').innerHTML=players.map((p,i)=>`<div class="player${i===current?' current':''}${isDone(p)?' done':''}" data-sel="${i}">
   <input aria-label="プレイヤー名" value="${esc(p.name)}" data-name="${i}">
   <div class="mini">${miniHTML(p.dice)}</div>
-  <div class="ptail"><span class="hand ${tier(p.hand)}">${p.hand}</span>${showAmt?`<span class="amt">${fmt(p.amount)}</span>`:''}</div></div>`).join('');
+  <div class="ptail"><span>${triesHTML(p)} <span class="hand ${tier(p.hand)}">${handLabel(p)}</span></span>${showAmt?`<span class="amt">${fmt(p.amount)}</span>`:''}</div></div>`).join('');
  document.querySelectorAll('[data-name]').forEach(el=>{el.addEventListener('input',e=>{players[+e.target.dataset.name].name=e.target.value;updateTurn();});el.addEventListener('click',e=>e.stopPropagation());});
  document.querySelectorAll('[data-sel]').forEach(el=>el.addEventListener('click',()=>{if(busy)return;current=+el.dataset.sel;render();}));
  $('base').textContent=fmt((Number($('total').value)||0)/players.length);
  updateTurn();
 }
 function updateTurn(){
- const p=players[current];
- $('turn').innerHTML=(p.dice?'もう一度振る':'NEXT')+`<b>${esc(p.name)}</b>`;
- $('rollOne').disabled=busy;$('rollAll').disabled=busy;$('reset').disabled=busy;
+ const p=players[current], done=isDone(p);
+ const head=done?'振り終わり':p.tries===0?'NEXT':`${p.tries+1}投目 / ${MAX_TRIES}`;
+ $('turn').innerHTML=head+`<b>${esc(p.name)}</b>`;
+ $('rollOne').disabled=busy||done;$('rollAll').disabled=busy;$('reset').disabled=busy;
+ $('rollOne').textContent=done?'確 定':'振 る';
 }
 const rnd=()=>[1,2,3].map(()=>1+Math.floor(Math.random()*6));
 async function rollPlayer(i,fast,power){
  current=i;render();
  const d=rnd();
  await throwDice(d,fast,power);
- players[i].dice=d;players[i].hand=hand(d);
- showBanner(players[i].hand,fast);
+ const p=players[i];p.dice=d;p.hand=hand(d);p.tries++;
+ showBanner(p.hand,fast,p);
  const all=settle();render();
  return all;
 }
+const nextUndone=()=>{for(let k=1;k<=players.length;k++){const j=(current+k)%players.length;if(!isDone(players[j]))return j;}return -1;};
 async function rollOne(power){
- if(busy)return;busy=true;updateTurn();audio();
+ if(busy||isDone(players[current]))return;busy=true;updateTurn();audio();
  const all=await rollPlayer(current,false,power);
  await wait(900);
- const nx=players.findIndex(p=>!p.dice); if(nx>=0)current=nx;
+ // 目なしで回数が残っていれば同じ人がもう一度。役が出たら次の人へ
+ if(isDone(players[current])){const nx=nextUndone();if(nx>=0)current=nx;}
  busy=false;render();
  if(all)setTimeout(()=>$('results').scrollIntoView({behavior:'smooth',block:'start'}),400);
 }
 async function rollAll(){
  if(busy)return;busy=true;audio();
- players.forEach(p=>{p.dice=null;p.hand='未抽選';});$('results').classList.add('hidden');
+ players.forEach(p=>{p.dice=null;p.hand='未抽選';p.tries=0;});$('results').classList.add('hidden');
  let all=false;
- for(let i=0;i<players.length;i++){all=await rollPlayer(i,true);await wait(950);}
+ for(let i=0;i<players.length;i++){
+  while(!isDone(players[i])){all=await rollPlayer(i,true);await wait(950);}
+ }
  busy=false;render();
  if(all)$('results').scrollIntoView({behavior:'smooth',block:'start'});
 }
@@ -444,7 +461,7 @@ function holdLoop(now){
  holdRaf=requestAnimationFrame(holdLoop);
 }
 function startHold(e){
- if(busy||holding)return;
+ if(busy||holding||isDone(players[current]))return;
  if(e.pointerType==='mouse'&&e.button!==0)return;
  e.preventDefault();
  try{e.currentTarget.setPointerCapture(e.pointerId)}catch(_){}
@@ -471,7 +488,7 @@ $('rollAll').addEventListener('click',rollAll);
 $('reset').addEventListener('click',()=>{if(!busy)init(players.length);});
 $('sound').addEventListener('click',()=>{soundOn=!soundOn;$('sound').textContent=soundOn?'🔊':'🔇';});
 $('count').addEventListener('change',()=>{if(busy)return;let n=Math.max(2,Math.min(20,Math.floor(Number($('count').value)||2)));$('count').value=n;init(n);});
-$('total').addEventListener('input',()=>{$('base').textContent=fmt((Number($('total').value)||0)/players.length);if(players.every(p=>p.dice)){settle();render();}});
+$('total').addEventListener('input',()=>{$('base').textContent=fmt((Number($('total').value)||0)/players.length);if(players.every(isDone)){settle();render();}});
 init(4);
 if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script>
