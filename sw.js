@@ -1,5 +1,5 @@
 // ネット優先：つながる時は常に最新版、圏外の時だけ保存版を使う
-const CACHE = 'chinchiro-v2';
+const CACHE = 'chinchiro-v3';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {
