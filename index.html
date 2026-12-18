@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#171923">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="チンチロ割り勘">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>チンチロ割り勘</title>
+<style>
+:root{color-scheme:dark;--bg:#10131b;--panel:#1b2030;--muted:#aab2c5;--accent:#8b9cff;--line:#343b50}
+*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#171d2b,#0e1118 65%);color:#f6f7fb;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+main{max-width:620px;margin:0 auto;padding:18px 0 36px}h1{font-size:25px;margin:4px 0} .sub{color:var(--muted);font-size:13px;margin-bottom:18px}
+.card{background:rgba(27,32,48,.95);border:1px solid var(--line);border-radius:18px;padding:16px;margin:14px 0;box-shadow:0 8px 28px #0003}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.row+.row{margin-top:12px}
+label{display:block;color:var(--muted);font-size:13px;margin-bottom:6px}
+input{width:100%;background:#111624;border:1px solid #414a62;border-radius:10px;padding:12px;color:white;font-size:17px}
+input[type=number]{text-align:right}.fields{display:grid;grid-template-columns:1fr 110px;gap:12px}
+.big{font-size:26px;font-weight:800;color:#a9b5ff}.muted{color:var(--muted);font-size:13px}
+button{border:0;border-radius:12px;padding:13px 15px;background:#6578ed;color:white;font-weight:700;font-size:15px;cursor:pointer}
+button.secondary{background:#30384d;color:#f5f6ff}button:active{transform:scale(.98)}
+.players{display:grid;gap:10px}.player{padding:12px;border:1px solid var(--line);border-radius:14px;background:#151a27}
+.player-head{display:flex;align-items:center;gap:8px}.player-head input{flex:1;min-width:0}.dice{font-size:25px;letter-spacing:5px;font-weight:700;min-width:100px}.hand{font-size:13px;color:#c6ceff;margin-top:7px}
+.actions{display:flex;gap:8px}.actions button{flex:1}.result{font-size:18px;font-weight:800}.result small{display:block;font-size:12px;color:var(--muted);font-weight:400}
+.rule{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #30384a;font-size:14px}.rule:last-child{border:0}
+.notice{color:#ffd68a;font-size:13px;line-height:1.5}.hidden{display:none}.total{font-weight:800}.roll-anim{animation:shake .35s}@keyframes shake{0%,100%{transform:rotate(0)}25%{transform:rotate(-9deg) scale(1.08)}75%{transform:rotate(9deg) scale(1.08)}}
+footer{color:#8e98ae;text-align:center;font-size:11px;padding:12px}
+</style>
+</head>
+<body><main>
+<header><h1>🎲 チンチロ割り勘</h1><div class="sub">みんなで振って、支払額を自動精算。</div></header>
+<section class="card">
+ <div class="fields">
+  <div><label for="total">合計金額（円）</label><input id="total" type="number" min="0" step="1" value="30000"></div>
+  <div><label for="count">参加人数</label><input id="count" type="number" min="2" max="20" step="1" value="4"></div>
+ </div>
+ <div class="row" style="margin-top:14px"><span class="muted">基本金額 / 人</span><span class="big" id="base">7,500円</span></div>
+</section>
+<section class="card">
+ <div class="row" style="margin-bottom:12px"><strong>プレイヤー</strong><span class="muted">各自「振る」か全員一括</span></div>
+ <div class="players" id="players"></div>
+ <div class="actions" style="margin-top:14px"><button id="rollAll">🎲 全員まとめて振る</button><button class="secondary" id="reset">リセット</button></div>
+</section>
+<section class="card">
+ <strong>支払ルール</strong>
+ <div style="margin-top:8px">
+  <div class="rule"><span>ピンゾロ（1・1・1）</span><b>無料</b></div>
+  <div class="rule"><span>ヒフミ（1・2・3）</span><b>基本額の1/2</b></div>
+  <div class="rule"><span>シゴロ（4・5・6）</span><b>基本額の2倍</b></div>
+  <div class="rule"><span>ゾロ目（2〜6）</span><b>残金を強さで傾斜配分</b></div>
+  <div class="rule"><span>その他</span><b>ウェイト1</b></div>
+ </div>
+ <p class="muted">ゾロ目のウェイト：2ゾロ=2、3ゾロ=3…6ゾロ=6。残金は1円単位で合計が一致するよう調整します。</p>
+</section>
+<section class="card hidden" id="results"><strong>精算結果</strong><div id="resultRows" style="margin-top:12px"></div></section>
+<div id="message" class="notice" role="status"></div>
+<footer>チンチロ割り勘 · ブラウザ内で動作します</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let players=[];
+const fmt=n=>Math.round(n).toLocaleString('ja-JP')+'円';
+function init(n){players=Array.from({length:n},(_,i)=>({name:`${i+1}人目`,dice:null,hand:'未抽選',amount:0}));render();}
+function hand(d){
+ const s=[...d].sort((a,b)=>a-b).join('');
+ if(s==='111')return 'ピンゾロ';
+ if(s==='123')return 'ヒフミ';
+ if(s==='456')return 'シゴロ';
+ if(d[0]===d[1]&&d[1]===d[2])return `${d[0]}ゾロ`;
+ if(d[0]===d[1]||d[0]===d[2]||d[1]===d[2])return '通常役';
+ return '目なし';
+}
+function roll(i){const d=[1,2,3].map(()=>1+Math.floor(Math.random()*6));players[i].dice=d;players[i].hand=hand(d);settle();render();}
+function settle(){
+ const total=Math.max(0,Math.floor(Number($('total').value)||0)), n=players.length;
+ if(players.some(p=>!p.dice)){ $('results').classList.add('hidden');return; }
+ const base=total/n, fixed=players.map(p=>p.hand==='ピンゾロ'?0:p.hand==='ヒフミ'?base/2:p.hand==='シゴロ'?base*2:0);
+ const weights=players.map(p=>/^([2-6])ゾロ$/.test(p.hand)?Number(p.hand[0]):(['通常役','目なし'].includes(p.hand)?1:0));
+ const fixedTotal=fixed.reduce((a,b)=>a+b,0), remaining=total-fixedTotal;
+ if(remaining < -0.00001){$('message').textContent='固定支払額が合計金額を超えています。合計金額または役を確認してください。';$('results').classList.add('hidden');return;}
+ let w=weights.reduce((a,b)=>a+b,0);
+ if(w===0&&remaining>0){weights.forEach((_,i)=>{if(players[i].hand!=='ピンゾロ')weights[i]=1;});w=weights.reduce((a,b)=>a+b,0);}
+ if(w===0&&remaining>0){$('message').textContent='残金を配分できるプレイヤーがいません。';$('results').classList.add('hidden');return;}
+ const exact=fixed.map((v,i)=>v+(w?remaining*weights[i]/w:0));
+ const amounts=exact.map(Math.floor);let left=total-amounts.reduce((a,b)=>a+b,0);
+ const order=exact.map((v,i)=>({i,frac:v-amounts[i]})).sort((a,b)=>b.frac-a.frac||a.i-b.i);
+ for(let k=0;k<left;k++)amounts[order[k%order.length].i]++;
+ players.forEach((p,i)=>p.amount=amounts[i]);
+ $('message').textContent='';$('results').classList.remove('hidden');
+ $('resultRows').innerHTML=players.map(p=>`<div class="row" style="padding:8px 0;border-bottom:1px solid #30384a"><span>${esc(p.name)}<small class="muted" style="display:block">${p.dice.join('・')} / ${p.hand}</small></span><span class="result">${fmt(p.amount)}</span></div>`).join('')+`<div class="row" style="padding-top:12px"><b>合計</b><b>${fmt(amounts.reduce((a,b)=>a+b,0))}</b></div>`;
+}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function render(){
+ $('players').innerHTML=players.map((p,i)=>`<div class="player"><div class="player-head"><input aria-label="プレイヤー名" value="${esc(p.name)}" data-name="${i}"><span class="dice" id="dice${i}">${p.dice?p.dice.map(x=>['','⚀','⚁','⚂','⚃','⚄','⚅'][x]).join(' '):'🎲 🎲 🎲'}</span><button class="secondary" data-roll="${i}">振る</button></div><div class="hand">${p.hand}${p.dice?'　・　'+p.dice.join(' / '):''}</div>${$('results').classList.contains('hidden')?'':`<div class="muted">支払額：${fmt(p.amount)}</div>`}</div>`).join('');
+ document.querySelectorAll('[data-name]').forEach(el=>el.addEventListener('input',e=>players[+e.target.dataset.name].name=e.target.value));
+ document.querySelectorAll('[data-roll]').forEach(el=>el.addEventListener('click',()=>roll(+el.dataset.roll)));
+ $('base').textContent=fmt((Number($('total').value)||0)/players.length);
+}
+$('rollAll').addEventListener('click',()=>{players.forEach((p,i)=>{p.dice=[1,2,3].map(()=>1+Math.floor(Math.random()*6));p.hand=hand(p.dice);});settle();render();});
+$('reset').addEventListener('click',()=>{init(players.length);$('results').classList.add('hidden');$('message').textContent='';});
+$('count').addEventListener('change',()=>{let n=Math.max(2,Math.min(20,Math.floor(Number($('count').value)||2)));$('count').value=n;init(n);$('results').classList.add('hidden');});
+$('total').addEventListener('input',()=>{ $('base').textContent=fmt((Number($('total').value)||0)/players.length); if(players.every(p=>p.dice))settle();});
+init(4);
+if('serviceWorker' in navigator) window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
+</script></body></html>
